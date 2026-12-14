@@ -1,3 +1,6 @@
+import warnings
+warnings.filterwarnings("ignore", message="Resolved model mismatch")
+
 import json
 import logging
 from contextlib import asynccontextmanager
