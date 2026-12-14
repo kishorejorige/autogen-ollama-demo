@@ -29,7 +29,8 @@ from app.quality_gate import (
     extract_requirements,
     serialize_quality_gate,
 )
-from config.settings import OLLAMA_BASE_URL, OLLAMA_MODEL
+from config.settings import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+from autogen_ext.models.openai import OpenAIChatCompletionClient
 
 logger = logging.getLogger("runner")
 
@@ -155,9 +156,17 @@ def extract_generated_files(messages: list[dict], iteration: int, is_final: bool
 
 
 async def run(task: str) -> None:
-    model_client = OllamaChatCompletionClient(
-        model=OLLAMA_MODEL,
-        host=OLLAMA_BASE_URL,
+    model_client = OpenAIChatCompletionClient(
+        model=LLM_MODEL,
+        base_url=LLM_BASE_URL,
+        api_key=LLM_API_KEY,
+        model_info={
+            "vision": False,
+            "function_calling": False,
+            "json_output": False,
+            "family": "unknown",
+            "structured_output": False,
+        },
     )
 
     try:
@@ -607,9 +616,17 @@ async def _run_loop_orchestration(
 
 
 async def run_workflow(task: str, persistence_service: WorkflowPersistenceService | None = None) -> dict:
-    model_client = OllamaChatCompletionClient(
-        model=OLLAMA_MODEL,
-        host=OLLAMA_BASE_URL,
+    model_client = OpenAIChatCompletionClient(
+        model=LLM_MODEL,
+        base_url=LLM_BASE_URL,
+        api_key=LLM_API_KEY,
+        model_info={
+            "vision": False,
+            "function_calling": False,
+            "json_output": False,
+            "family": "unknown",
+            "structured_output": False,
+        },
     )
 
     try:
@@ -642,9 +659,17 @@ async def run_workflow(task: str, persistence_service: WorkflowPersistenceServic
 
 
 async def run_workflow_stream(task: str, persistence_service: WorkflowPersistenceService | None = None) -> AsyncGenerator[dict, None]:
-    model_client = OllamaChatCompletionClient(
-        model=OLLAMA_MODEL,
-        host=OLLAMA_BASE_URL,
+    model_client = OpenAIChatCompletionClient(
+        model=LLM_MODEL,
+        base_url=LLM_BASE_URL,
+        api_key=LLM_API_KEY,
+        model_info={
+            "vision": False,
+            "function_calling": False,
+            "json_output": False,
+            "family": "unknown",
+            "structured_output": False,
+        },
     )
 
     try:
