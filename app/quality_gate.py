@@ -271,6 +271,7 @@ def evaluate_quality_gate(
     validator_json: dict[str, Any] | None = None,
     dev_content: str | None = None,
     generated_files: list[dict[str, Any]] | None = None,
+    additional_unsupported_claims: list[str] | None = None,
 ) -> QualityGateResult:
     extracted = extract_requirements(prompt)
     target_code = dev_content if dev_content is not None else all_messages_content
@@ -383,6 +384,12 @@ def evaluate_quality_gate(
         execution_evidence=test_ev,
         missing_reqs=missing_deliverables,
     )
+    if additional_unsupported_claims:
+        for claim in additional_unsupported_claims:
+            if claim not in unsupported_claims:
+                unsupported_claims.append(claim)
+        if unsupported_claims:
+            prod_eligible = False
 
     # Determine overall Quality Gate status
     # Deterministic failures MUST override validator PASS
@@ -392,6 +399,7 @@ def evaluate_quality_gate(
         or len(unsupported_claims) > 0
         or len(security_issues) > 0
         or (tester_status == "FAIL")
+        or (tester_status == "PASS" and test_ev != EvidenceType.EXECUTED_PASSED)
         or (proj_val.overall_status == ValidationStatus.FAIL)
     )
 

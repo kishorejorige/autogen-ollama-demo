@@ -186,12 +186,12 @@ async def test_positive_compliant_completion_scenario(test_persistence_service):
 ```python
 # app/main.py
 from fastapi import FastAPI
-import psycopg2
 
 app = FastAPI()
 
 @app.get("/api/health")
 def health():
+    import psycopg2
     return {"status": "ok"}
 ```
 
@@ -258,8 +258,11 @@ jobs:
 
 ```python
 # tests/test_api.py
-def test_health():
-    assert True
+import unittest
+
+class TestHealth(unittest.TestCase):
+    def test_health(self):
+        self.assertTrue(True)
 ```
 """
 
