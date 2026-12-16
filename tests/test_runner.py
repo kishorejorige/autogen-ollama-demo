@@ -19,6 +19,35 @@ from app.runner import (
 )
 
 
+MOCK_DEVELOPER_CONTENT = '''File: `string_utils.py`
+```python
+# string_utils.py
+def reverse_string(text):
+    """Return the input string reversed."""
+    return text[::-1]
+```
+
+File: `test_string_utils.py`
+```python
+# test_string_utils.py
+import unittest
+
+from string_utils import reverse_string
+
+
+class TestReverseString(unittest.TestCase):
+    def test_reverses_ascii(self):
+        self.assertEqual(reverse_string("abc"), "cba")
+
+    def test_handles_empty_string(self):
+        self.assertEqual(reverse_string(""), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
+```'''
+
+
 class MockModelClient(ChatCompletionClient):
     def __init__(self, model="", host="", *args, **kwargs):
         self.model = model
@@ -32,8 +61,13 @@ class MockModelClient(ChatCompletionClient):
         extra_create_args=None,
         cancellation_token=None,
     ):
+        system_content = messages[0].content.lower() if messages else ""
+        if "senior python developer" in system_content:
+            content = MOCK_DEVELOPER_CONTENT
+        else:
+            content = "def main(): pass\n# Review status: APPROVED\n# Test status: PASS"
         return CreateResult(
-            content="def main(): pass\n# Review status: APPROVED\n# Test status: PASS",
+            content=content,
             usage=RequestUsage(prompt_tokens=10, completion_tokens=20),
             finish_reason="stop",
             cached=False,
@@ -81,6 +115,32 @@ class MockModelClient(ChatCompletionClient):
 
     async def close(self):
         pass
+
+
+class FakeTestClaimModelClient(MockModelClient):
+    async def create(self, messages, *args, **kwargs):
+        system_content = messages[0].content.lower() if messages else ""
+        if "senior python developer" in system_content:
+            content = "I have designed the solution but have not written any code yet."
+        elif "senior qa" in system_content:
+            content = (
+                "```json\n"
+                "{\n"
+                '  "status": "PASS",\n'
+                '  "execution_evidence": "EXECUTED_PASSED",\n'
+                '  "summary": "The claimed suite ran cleanly."\n'
+                "}\n"
+                "```\n"
+                "Test status: PASS"
+            )
+        else:
+            content = "def main(): pass\n# Review status: APPROVED\n# Test status: PASS"
+        return CreateResult(
+            content=content,
+            usage=RequestUsage(0, 0),
+            finish_reason="stop",
+            cached=False,
+        )
 
 
 @patch("app.runner.RoundRobinGroupChat")
@@ -153,7 +213,7 @@ def test_agent_factories_called_in_order(
 
 
 @patch("app.runner.create_team")
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_fresh_team_per_request(mock_client_class, mock_create_team):
     mock_client_class.return_value = MockModelClient()
@@ -191,7 +251,7 @@ def test_task_result_serialization_no_stop_reason():
     assert serialized["metadata"] == {"iteration": 1}
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_streaming_agent_sources(mock_client_class):
     mock_client_class.return_value = MockModelClient()
@@ -205,7 +265,22 @@ async def test_streaming_agent_sources(mock_client_class):
     assert any(e.get("event_type") == "workflow_completed" for e in events)
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
+@pytest.mark.anyio
+async def test_fake_test_claim_is_rejected(mock_client_class):
+    mock_client_class.return_value = FakeTestClaimModelClient()
+
+    events = []
+    async for event in run_workflow_stream("Do something"):
+        events.append(event)
+
+    event_types = [e.get("event_type") for e in events]
+    assert "unsupported_claim_detected" in event_types
+    assert event_types[-1] == "workflow_needs_attention"
+    assert "workflow_completed" not in event_types
+
+
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_run_workflow_cleanup_success(mock_client_class):
     mock_client = MockModelClient()
@@ -216,7 +291,7 @@ async def test_run_workflow_cleanup_success(mock_client_class):
     mock_client.close.assert_awaited_once()
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @patch("app.runner.create_team")
 @pytest.mark.anyio
 async def test_run_workflow_cleanup_failure(mock_create_team, mock_client_class):
@@ -234,7 +309,7 @@ async def test_run_workflow_cleanup_failure(mock_create_team, mock_client_class)
     mock_client.close.assert_awaited_once()
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_run_workflow_stream_cleanup_success(mock_client_class):
     mock_client = MockModelClient()
@@ -247,7 +322,7 @@ async def test_run_workflow_stream_cleanup_success(mock_client_class):
     mock_client.close.assert_awaited_once()
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @patch("app.runner.create_team")
 @pytest.mark.anyio
 async def test_run_workflow_stream_cleanup_failure(mock_create_team, mock_client_class):
@@ -267,7 +342,7 @@ async def test_run_workflow_stream_cleanup_failure(mock_create_team, mock_client
 
 
 @patch("app.runner.Console")
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_cli_run_success(mock_client_class, mock_console):
     mock_client = MockModelClient()
@@ -283,7 +358,7 @@ async def test_cli_run_success(mock_client_class, mock_console):
 
 
 @patch("app.runner.Console")
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @patch("app.runner.create_team")
 @pytest.mark.anyio
 async def test_cli_run_failure(mock_create_team, mock_client_class, mock_console):
@@ -345,7 +420,16 @@ class ScenarioModelClient(MockModelClient):
             return CreateResult(content="Delegate to developer.", usage=RequestUsage(0,0), finish_reason="stop", cached=False)
 
         if is_developer:
-            return CreateResult(content="```python\n# app.py\nprint('hello')\n```", usage=RequestUsage(0,0), finish_reason="stop", cached=False)
+            return CreateResult(
+                content=(
+                    "```python\n# app.py\nprint('hello')\n```\n"
+                    "```python\n# test_app.py\nimport unittest\n\n"
+                    "class TestApp(unittest.TestCase):\n"
+                    "    def test_ok(self):\n"
+                    "        self.assertTrue(True)\n```"
+                ),
+                usage=RequestUsage(0,0), finish_reason="stop", cached=False,
+            )
 
         if is_documenter:
             return CreateResult(content="Here is the documentation.", usage=RequestUsage(0,0), finish_reason="stop", cached=False)
@@ -433,7 +517,7 @@ class ScenarioModelClient(MockModelClient):
         pass
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_scenario_immediate_pass(mock_client_class):
     mock_client_class.return_value = ScenarioModelClient(scenario="immediate_pass")
@@ -452,7 +536,7 @@ async def test_scenario_immediate_pass(mock_client_class):
     assert state["tester_status"] == "PASS"
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_scenario_fail_then_pass(mock_client_class):
     mock_client_class.return_value = ScenarioModelClient(scenario="fail_then_pass")
@@ -469,7 +553,7 @@ async def test_scenario_fail_then_pass(mock_client_class):
     assert state["current_iteration"] == 2
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_scenario_max_retries(mock_client_class):
     mock_client_class.return_value = ScenarioModelClient(scenario="max_retries")
@@ -485,7 +569,7 @@ async def test_scenario_max_retries(mock_client_class):
     assert state["current_iteration"] == 3
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_scenario_malformed_status(mock_client_class):
     mock_client_class.return_value = ScenarioModelClient(scenario="malformed_status")
@@ -501,7 +585,7 @@ async def test_scenario_malformed_status(mock_client_class):
     assert state["current_iteration"] == 1
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_scenario_exceptions(mock_client_class):
     mock_client_class.return_value = ScenarioModelClient(scenario="exceptions")
@@ -516,7 +600,7 @@ async def test_scenario_exceptions(mock_client_class):
     assert any(e.get("event_type") == "workflow_failed" for e in events)
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_scenario_timeout(mock_client_class):
     mock_client_class.return_value = ScenarioModelClient(scenario="timeout")
@@ -525,7 +609,7 @@ async def test_scenario_timeout(mock_client_class):
     assert "messages" in res
 
 
-@patch("app.runner.OllamaChatCompletionClient")
+@patch("app.runner.OpenAIChatCompletionClient")
 @pytest.mark.anyio
 async def test_scenario_sse_completion(mock_client_class):
     mock_client_class.return_value = ScenarioModelClient(scenario="immediate_pass")
